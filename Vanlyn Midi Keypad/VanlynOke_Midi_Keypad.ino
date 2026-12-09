@@ -5,7 +5,8 @@
 #include <BLEDevice.h>
 #endif
 
-BleKeyboard bleKeyboard("VanlynOke Midi Keypad");
+// NOTE: the BleKeyboard library cuts the device name to 15 characters
+BleKeyboard bleKeyboard("VanlynOke Midi");
 
 constexpr uint8_t ROW_COUNT = 5;
 constexpr uint8_t COL_COUNT = 5;
@@ -199,17 +200,6 @@ void setup() {
 
   bleKeyboard.begin();
 
-  // FIX: the 21-character name does not fit in the 31-byte advertising packet
-  // together with flags/appearance/UUID, so the device could silently stop
-  // advertising. Move the name to the scan response and restart advertising.
-  BLEAdvertising *adv = BLEDevice::getAdvertising();
-  adv->stop();
-  adv->setScanResponse(true);
-  adv->start();
-
-  // Stronger BLE signal (Super Mini's small antenna has short range)
-  esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_ADV, ESP_PWR_LVL_P9);
-  esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_DEFAULT, ESP_PWR_LVL_P9);
 
   Serial.print("Bluetooth MAC: ");
   Serial.println(BLEDevice::getAddress().toString().c_str());

@@ -5,8 +5,7 @@
 #include <BLEDevice.h>
 #endif
 
-// NOTE: the BleKeyboard library cuts the device name to 15 characters
-BleKeyboard bleKeyboard("VanlynOke Midi");
+BleKeyboard bleKeyboard("VanlynOke Midi Keypad");
 
 constexpr uint8_t ROW_COUNT = 5;
 constexpr uint8_t COL_COUNT = 5;
@@ -44,97 +43,9 @@ void sendMediaKey(const uint8_t key[2]) {
   delay(50);
 }
 
-
-// ---------------- MULTI-TAP (number-first, deferred send) ----------------
-// The character is NOT sent immediately. It is sent once the 700ms timeout
-// passes or another key is pressed. This does not depend on Backspace, so it
-// works on any device (TV box, phone, PC).
-constexpr uint32_t MULTITAP_TIMEOUT_MS = 700;
-constexpr uint8_t STOP_DELETE_IDX = 16;   // row 4, col 2
-
-// Cycle per key: number first, then letters. Index = row * 5 + col
-const char *multiTapChars(uint8_t idx) {
-  switch (idx) {
-    case 1:  return "1ABC";
-    case 2:  return "2DEF";
-    case 3:  return "3GHI";
-    case 6:  return "4JKL";
-    case 7:  return "5MNO";
-    case 8:  return "6PQR";
-    case 11: return "7STU";
-    case 12: return "8VWX";
-    case 13: return "9YZ";
-    case 17: return "0 ";      // 0 -> Space
-    default: return nullptr;
-  }
-}
-
-int8_t   pendingIdx = -1;      // key waiting to be sent (-1 = none)
-uint8_t  pendingPos = 0;       // position in its cycle
-uint32_t pendingAt  = 0;       // time of last press of that key
-
-bool isMultiTapKey(uint8_t idx) {
-  return idx == STOP_DELETE_IDX || multiTapChars(idx) != nullptr;
-}
-
-// Send the waiting character / action now
-void commitPending() {
-  if (pendingIdx < 0) return;
-
-  if (pendingIdx == STOP_DELETE_IDX) {
-    if (pendingPos == 0) {
-      Serial.println("Multi-tap send: STOP");
-      sendMediaKey(KEY_MEDIA_STOP);
-    } else {
-      Serial.println("Multi-tap send: DELETE");
-      sendKeyboardKey(KEY_BACKSPACE);
-    }
-  } else {
-    const char *chars = multiTapChars(pendingIdx);
-    Serial.printf("Multi-tap send: '%c'\n", chars[pendingPos]);
-    sendKeyboardKey((uint8_t)chars[pendingPos]);
-  }
-  pendingIdx = -1;
-}
-
-void multiTapPress(uint8_t idx) {
-  const uint32_t now = millis();
-
-  if (pendingIdx == idx && (now - pendingAt) < MULTITAP_TIMEOUT_MS) {
-    // Same key again within 700ms: go to the next one in the cycle
-    if (idx == STOP_DELETE_IDX) {
-      pendingPos = 1;                                  // Stop -> Delete
-    } else {
-      pendingPos = (pendingPos + 1) % strlen(multiTapChars(idx));
-    }
-  } else {
-    commitPending();                                   // send previous key first
-    pendingIdx = idx;
-    pendingPos = 0;
-  }
-  pendingAt = now;
-
-  if (idx == STOP_DELETE_IDX) {
-    Serial.printf("Multi-tap: STOP/DELETE, position %u\n", pendingPos);
-  } else {
-    Serial.printf("Multi-tap: '%c'\n", multiTapChars(idx)[pendingPos]);
-  }
-}
-// ----------------------------------------------------------
-
 void sendButtonKey(uint8_t row, uint8_t col) {
-  const uint8_t idx = row * COL_COUNT + col;
-
-  if (isMultiTapKey(idx)) {
-    multiTapPress(idx);
-    return;
-  }
-
-  // Any other key: first send the waiting multi-tap character
-  commitPending();
-
-  switch (idx) {
-    case 0:  sendKeyboardKey(KEY_TAB); break;                    // Move focus toward Settings
+  switch (row * COL_COUNT + col) {
+    case 0:  sendKeyboardKey(KEY_TAB); break;                    // BGV
     case 1:  sendKeyboardKey('1'); break;
     case 2:  sendKeyboardKey('2'); break;
     case 3:  sendKeyboardKey('3'); break;
@@ -199,8 +110,6 @@ void setup() {
   }
 
   bleKeyboard.begin();
-
-
   Serial.print("Bluetooth MAC: ");
   Serial.println(BLEDevice::getAddress().toString().c_str());
 }
@@ -213,28 +122,11 @@ void loop() {
   if (connected != wasConnected) {
     wasConnected = connected;
     Serial.println(connected ? "BLE connected" : "BLE disconnected");
-    pendingIdx = -1;  // discard unsent multi-tap character
-
-    if (!connected) {
-      // FIX: always advertise again after a disconnect so it can reconnect
-      delay(300);
-      BLEDevice::getAdvertising()->start();
-      Serial.println("Advertising restarted");
-    }
   }
 
   if (now - lastStatusAt >= 2000) {
     lastStatusAt = now;
     Serial.printf("BLE status: %s\n", connected ? "connected" : "not connected");
-  }
-
-  // Multi-tap timeout: send the waiting character after 700ms
-  if (pendingIdx >= 0 && (now - pendingAt) >= MULTITAP_TIMEOUT_MS) {
-    if (connected) {
-      commitPending();
-    } else {
-      pendingIdx = -1;
-    }
   }
 
   for (uint8_t row = 0; row < ROW_COUNT; ++row) {

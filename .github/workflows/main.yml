@@ -2,9 +2,19 @@ name: Build VanlynOke Midi Keypad
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
+    paths:
+      - "**.ino"
+      - ".github/workflows/build.yml"
   pull_request:
   workflow_dispatch:
+
+env:
+  SKETCH_NAME: alpe_ble_remote
+  # ESP32-C3 Super Mini
+  FQBN: esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=huge_app
+  # T-vK BleKeyboard library works with core 2.x (hindi sa 3.x)
+  ESP32_CORE_VERSION: 2.0.17
 
 jobs:
   build:
@@ -20,39 +30,38 @@ jobs:
       - name: Install ESP32 core
         run: |
           arduino-cli config init
-          arduino-cli config set network.connection_timeout 600s
-          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-          arduino-cli core install esp32:esp32@2.0.17 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@${ESP32_CORE_VERSION}
 
-      - name: Install ESP32 BLE Keyboard library
+      - name: Install BleKeyboard library
         run: |
           mkdir -p "$HOME/Arduino/libraries"
-          git clone --depth 1 https://github.com/T-vK/ESP32-BLE-Keyboard.git "$HOME/Arduino/libraries/ESP32-BLE-Keyboard"
+          git clone --depth 1 https://github.com/T-vK/ESP32-BLE-Keyboard.git \
+            "$HOME/Arduino/libraries/ESP32-BLE-Keyboard"
 
       - name: Prepare sketch folder
         run: |
-          INO=$(find . -maxdepth 2 -name "*.ino" -not -path "./build/*" | head -n 1)
-          if [ -z "$INO" ]; then
-            echo "Walang .ino file na nakita sa repo"; exit 1
-          fi
+          mkdir -p "build_src/${SKETCH_NAME}"
+          INO=$(find . -path ./build_src -prune -o -name "*.ino" -print | head -n 1)
           echo "Using sketch: $INO"
-          mkdir -p build/VanlynOke_Midi_Keypad
-          cp "$INO" build/VanlynOke_Midi_Keypad/VanlynOke_Midi_Keypad.ino
+          cp "$INO" "build_src/${SKETCH_NAME}/${SKETCH_NAME}.ino"
 
-      - name: Compile (ESP32-C3 Super Mini)
+      - name: Compile
         run: |
           arduino-cli compile \
-            --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=huge_app \
+            --fqbn "${FQBN}" \
             --export-binaries \
-            --output-dir build/output \
-            build/VanlynOke_Midi_Keypad
+            --output-dir build_out \
+            "build_src/${SKETCH_NAME}"
 
       - name: List output
-        run: ls -lh build/output
+        run: ls -lh build_out
 
       - name: Upload firmware
         uses: actions/upload-artifact@v4
         with:
           name: VanlynOke-Midi-Keypad-firmware
-          path: build/output/*.bin
+          path: build_out/*.bin
+          if-no-files-found: error
           
